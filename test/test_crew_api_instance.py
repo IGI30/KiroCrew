@@ -42,6 +42,7 @@ OWNER_SERVED = {
     "chat_edit",
     "file_uploads",
     "gateway_settings",
+    "gateway_settings_change",
     "inbound_webhooks",
     "mid_turn_question",
     "tool_call_details",

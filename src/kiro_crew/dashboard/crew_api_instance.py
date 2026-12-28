@@ -72,6 +72,7 @@ FEATURES: Final = (
     "bot_health",
     "chat_cancel",
     "gateway_settings",
+    "gateway_settings_change",
 )
 #: The features a Crew API route on this gateway serves. A name is added here by the
 #: change that makes the route serve it.
@@ -85,6 +86,7 @@ SERVED_FEATURES: Final[frozenset[str]] = frozenset(
         "chat_edit",
         "file_uploads",
         "gateway_settings",
+        "gateway_settings_change",
         "inbound_webhooks",
         "mid_turn_question",
         "tool_call_details",
@@ -99,6 +101,7 @@ OWNER_FEATURES: Final[frozenset[str]] = frozenset(
         "chat_create",
         "chat_edit",
         "gateway_settings",
+        "gateway_settings_change",
         "inbound_webhooks",
         "mid_turn_question",
         "tool_call_details",
