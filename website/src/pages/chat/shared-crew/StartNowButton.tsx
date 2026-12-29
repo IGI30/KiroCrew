@@ -36,6 +36,7 @@ export function StartNowButton({
   feedbackSlot,
   costShown = false,
   handOff = true,
+  usedUp = false,
 }: {
   slotKey: string
   workId: string | undefined
@@ -47,6 +48,8 @@ export function StartNowButton({
   costShown?: boolean
   /** "Ask the agent" on a failure notice. Off where leaving the page loses a staged draft. */
   handOff?: boolean
+  /** Every early start is in use: the button stays and describes why. */
+  usedUp?: boolean
 }) {
   const allowed = useStartNowAllowed()
   const queryClient = useQueryClient()
@@ -89,7 +92,8 @@ export function StartNowButton({
       setBusy(false)
     }
   }
-  const cost = i18nT('sharedCrew.start_now_cost')
+  // The visible line is the short cost; the tooltip, where one remains, carries the detail.
+  const cost = i18nT(usedUp ? 'sharedCrew.start_now_none' : costShown ? 'sharedCrew.start_now_cost' : 'sharedCrew.start_now_detail')
   const notice = feedback && (
     <ErrorNotice
       message={feedback}
