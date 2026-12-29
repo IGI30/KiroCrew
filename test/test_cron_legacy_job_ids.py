@@ -43,7 +43,7 @@ _HAS_JOB_ID = {n for n, t in MCP_CRON_SCHEMAS.items() if any(f.name == "job_id" 
 _JOB_ID_TOOLS = tuple(sorted(_HAS_JOB_ID - {"cron_remove"}))
 UNSAFE_IDS = (
     *"../evil a/b a\\b a..b a.b job:1 jöb _index -x NUL con Com1 com1 ABC12345 Daily-Report".split(),
-    *("job\x00", "job 1", "job\n", "\tjob", "a" * 65),
+    *("job\x00", "job 1", "job\n", "\tjob", "daily-report ", " daily-report", "a" * 65),
 )
 
 
@@ -139,16 +139,17 @@ def test_every_job_id_field_uses_the_shared_grammar():
     assert _JOB_ID_TOOLS
     for name in _JOB_ID_TOOLS:
         spec = next(s for s in MCP_CRON_SCHEMAS[name].fields if s.name == "job_id")
-        assert (spec.pattern, spec.max_len) == (_JOB_ID_RE, 0), name
+        assert (spec.pattern, spec.max_len, spec.item_no_sanitize) == (_JOB_ID_RE, 0, True), name
     ids = next(s for s in MCP_CRON_SCHEMAS["cron_list"].fields if s.name == "ids")
-    assert (ids.item_pattern, ids.item_max_len) == (_JOB_ID_RE, 0)
+    assert (ids.item_pattern, ids.item_max_len, ids.item_no_sanitize) == (_JOB_ID_RE, 0, True)
     assert cron_trigger._JOB_ID_RE is _JOB_ID_RE
     remove = next(s for s in MCP_CRON_SCHEMAS["cron_remove"].fields if s.name == "job_id")
     assert (remove.pattern, remove.max_len) == (input_bounds._REMOVE_JOB_ID_RE, 16)
     cleaned = validate_tool_args({"ids": list(LEGACY_IDS)}, MCP_CRON_SCHEMAS["cron_list"])
     assert cleaned["ids"] == list(LEGACY_IDS)
-    with pytest.raises(ValidationError):
-        validate_tool_args({"ids": ["../evil"]}, MCP_CRON_SCHEMAS["cron_list"])
+    for bad in ("../evil", "daily-report "):
+        with pytest.raises(ValidationError):
+            validate_tool_args({"ids": [bad]}, MCP_CRON_SCHEMAS["cron_list"])
 
 
 @pytest.mark.parametrize("tool", _JOB_ID_TOOLS)
@@ -158,17 +159,11 @@ def test_tool_schemas_take_any_safe_id(tool, job_id):
     assert validate_tool_args(args, MCP_CRON_SCHEMAS[tool])["job_id"] == job_id
 
 
-# The schema engine strips edge whitespace and control characters, so these reach the tool as "job".
-_STRIPPED_TO_JOB = ("job\x00", "job\n", "\tjob")
-
-
 @pytest.mark.parametrize("tool", _JOB_ID_TOOLS)
 @pytest.mark.parametrize("job_id", UNSAFE_IDS)
 def test_tool_schemas_refuse_an_unsafe_id(tool, job_id):
+    """Refused as sent, never stripped onto another job's id (``"daily-report "`` is not ``daily-report``)."""
     args = {"job_id": job_id, **_EXTRA_ARGS.get(tool, {})}
-    if job_id in _STRIPPED_TO_JOB:
-        assert validate_tool_args(args, MCP_CRON_SCHEMAS[tool])["job_id"] == "job"
-        return
     with pytest.raises(ValidationError, match="job_id"):
         validate_tool_args(args, MCP_CRON_SCHEMAS[tool])
 
