@@ -1034,7 +1034,7 @@ async def test_cron_update_refuses_a_padded_bot_selection(
     before = asdict(job)
 
     status, payload = await _cron_add(
-        APP, APP_SESSION, {"job_id": f" {job.id} ", "agent": f" {BOT} "}, "cron_update", crons=svc
+        APP, APP_SESSION, {"job_id": job.id, "agent": f" {BOT} "}, "cron_update", crons=svc
     )
 
     assert (status, payload) == (200, {"result": REFUSED})
@@ -1063,7 +1063,7 @@ async def test_cron_tools_store_the_trimmed_app_agent(
             agent_id=SHARED_ROW,
             session_key=APP_SESSION,
         )
-        arguments["job_id"] = f" {job.id} "
+        arguments["job_id"] = job.id
 
     status, payload = await _cron_add(APP, APP_SESSION, arguments, tool, crons=svc)
 
@@ -1099,7 +1099,8 @@ def test_cron_argument_normalization_is_idempotent(tool, target) -> None:
     if tool == "cron_add":
         arguments["member_id"] = f" {BOT} "
     else:
-        arguments["job_id"] = " abc123 "
+        # A job id is matched as sent, never trimmed onto another job's id.
+        arguments["job_id"] = "abc123"
     cleaned = mcp_cron._validate_args(tool, arguments)
 
     assert cleaned["agent"] == target
