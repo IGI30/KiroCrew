@@ -789,6 +789,11 @@ async def _bg_compact_switch(
             _BG_COMPACT_LANDINGS[session_key] = landing
         _bg_compact_put(_BG_COMPACT_SUMMARIES, session_key, record)
 
+    from kiro_crew.dashboard.trace_binding import registry_key
+    from kiro_crew.tracing import sessions as trace_sessions
+
+    traced_key = registry_key(state.sessions, session_key)
+    torn_down = trace_sessions.current(traced_key)
     try:
         # A Kiro Workflows run or a background job lives in this KAS session: the
         # discard refuses while one is held, under the same lock as its busy check.
@@ -807,10 +812,13 @@ async def _bg_compact_switch(
         # session nothing switched; after it, the seed is the cold start's.
         if state.sessions.get_provider(session_key) is provider:
             _withdraw()
+        else:
+            trace_sessions.compacted(traced_key, generation=torn_down)
         raise
     if not discarded:
         _withdraw()
         return "busy"
+    trace_sessions.compacted(traced_key, generation=torn_down)
     return "switched"
 
 
