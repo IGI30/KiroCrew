@@ -1154,6 +1154,9 @@ export function createTranscriptRenderers(
                   meta={m.meta}
                   admissionQueued={o.queuedSend.admissionQueued}
                   admissionWorkId={o.queuedSend.workId}
+                  // No hand-off: only a Bot's pane sets `queuedSend`, and leaving it drops a staged quote.
+                  handOff={false}
+                  ownsCapabilityRead
                 />
               )}
               {threadFooterFor(m, ctx, 'end')}
