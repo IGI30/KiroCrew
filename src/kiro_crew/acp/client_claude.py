@@ -182,6 +182,8 @@ class ClaudeAcpClient(AcpClient, serves=ACP_BACKEND_CLAUDE):
         # so an unread answer keeps Crew's own copy.
         self._claude_process_loads_user_memory = False
         self._claude_cli_named = False
+        # Recorded at spawn; keys claude_mod.stdin_settings_refused.
+        self._claude_cli_identity: tuple[str, int, int, int, int] | None = None
         # Whether that envelope left the held local source out, so Crew carries
         # CLAUDE.local.md; None until an envelope is built (_claude_session_meta).
         self._claude_local_memory_held: bool | None = None

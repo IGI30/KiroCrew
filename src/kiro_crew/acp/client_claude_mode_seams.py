@@ -23,7 +23,8 @@ Instance fields written: ``_claude_confirmed_mode``, ``_claude_mode_restore_due`
 ``_claude_start_response``, ``_claude_whole_settings_in_flag``, ``_fork_request``,
 ``_resume_session_id``.
 
-Instance fields read: ``_buffer``, ``_harness_native_documents``, ``_session_id``.
+Instance fields read: ``_buffer``, ``_claude_cli_identity``, ``_claude_sent_settings_over_stdin``,
+``_harness_native_documents``, ``_session_id``.
 """
 
 from __future__ import annotations
@@ -261,7 +262,8 @@ async def _initialize_session(self: ClaudeAcpClient, *, new_session_only: bool =
     (:func:`_classify_load_refusal`), past the shared start's ``session/new`` fallback,
     which a launcher that adds ``--settings`` to ``--resume`` starts only would accept as
     a fresh session: this session then names the flag for settings that fit it whole
-    (``_claude_whole_settings_in_flag``). Any other stdin refusal, a load past the budget
+    (``_claude_whole_settings_in_flag``); a load that already named the flag and was
+    refused over stdin all the same takes the flag for everything. Any other stdin refusal, a load past the budget
     whose fallback ``session/new`` is refused too included, is recorded at once
     (:func:`_start_again_with_settings_in_flag`). Either way the start's own second
     attempt, on a fresh process, already names the flag. The resume id and the fork request
@@ -275,7 +277,10 @@ async def _initialize_session(self: ClaudeAcpClient, *, new_session_only: bool =
     try:
         await _client_start._initialize_session(self, new_session_only=new_session_only)
     except _RetriedLoadRefusal as retried:
-        if not self._claude_whole_settings_in_flag:
+        claude_mod.note_stdin_settings_refused(getattr(self, "_claude_cli_identity", None))
+        if not self._claude_sent_settings_over_stdin:
+            _start_again_with_settings_in_flag(self, retried.refusal)
+        elif not self._claude_whole_settings_in_flag:
             self._claude_whole_settings_in_flag = True
             logger.info(
                 "Claude Code refused this session's resume over stdin (a launcher that "
@@ -328,7 +333,9 @@ async def _classify_load_refusal(
     load over stdin and accepts a ``session/new``, so the shared start's fallback would
     start a fresh session. A ``session/load`` that sent its settings over stdin, whose
     settings fit the argv budget whole (``_claude_sent_settings_fit_argv``), and that
-    Claude Code refused for it skips that fallback: the flag can carry those settings
+    Claude Code refused for it skips that fallback, as does one that named the flag for
+    them and that its request's project hold put back on stdin
+    (:func:`_load_held_onto_stdin`): the flag can carry those settings
     with every one of Crew's own ask rules, and the start's next attempt loads the same
     session with them there. Reads only. Any other answer, and any other failed load (one
     past the budget included, which the flag could carry only by cutting those rules), is
@@ -339,12 +346,31 @@ async def _classify_load_refusal(
     except AcpError as exc:
         if (
             method == METHOD_SESSION_LOAD
-            and client._claude_sent_settings_over_stdin
-            and client._claude_sent_settings_fit_argv
             and claude_mod.is_stdin_settings_refusal(exc)
+            and (
+                client._claude_sent_settings_fit_argv
+                and (client._claude_sent_settings_over_stdin or _load_held_onto_stdin(client))
+                or _flag_load_refused_again(client)
+            )
         ):
             raise _RetriedLoadRefusal(exc) from exc
         raise
+
+
+def _load_held_onto_stdin(client: ClaudeAcpClient) -> bool:
+    """Whether a load that named the flag for settings that fit it whole was refused over
+    stdin, as when its request's project hold put them past the budget. Its retry takes
+    the flag for this session (``_claude_settings_in_flag``)."""
+    return client._claude_whole_settings_in_flag and not client._claude_settings_in_flag
+
+
+def _flag_load_refused_again(client: ClaudeAcpClient) -> bool:
+    """Whether a session that already knows its CLI refuses stdin loads
+    (``_claude_whole_settings_in_flag``) and has taken the flag was refused a load over
+    stdin once more, its held settings still past the budget. The resume is kept and
+    the refusal raised as it is: the flag retry answers no, as ``fit`` is now false, so
+    only the project-rules retry can start it again, and never as a fresh chat."""
+    return client._claude_whole_settings_in_flag and client._claude_settings_in_flag
 
 
 def _start_again_with_settings_in_flag(client: ClaudeAcpClient, exc: AcpError) -> bool:
@@ -354,8 +380,11 @@ def _start_again_with_settings_in_flag(client: ClaudeAcpClient, exc: AcpError) -
 
     A launcher that adds its own ``--settings``, or a Claude Code older than 2.1.328,
     refuses the stdin delivery (``claude_mod.is_stdin_settings_refusal``); both take
-    the flag, as every adapter release had it. Only this session switches: every
-    other session tries stdin itself, so no refusal outlives the session that met it.
+    the flag, as every adapter release had it. Only this session takes the flag for
+    settings past the argv budget. The refusing CLI's file is recorded for the gateway's
+    life (``claude_mod.note_stdin_settings_refused``), so a later session that starts the
+    same file puts settings that fit the budget in the flag from its first start
+    (``client_claude_session._claude_session_meta``); an updated CLI tries stdin again.
     Judged on what this start recorded: it sent its settings over stdin
     (``_claude_sent_settings_over_stdin``), or, after ``_initialize_session`` set
     ``_claude_whole_settings_in_flag``, named the flag for stdin settings that fit the
@@ -371,6 +400,8 @@ def _start_again_with_settings_in_flag(client: ClaudeAcpClient, exc: AcpError) -
     over_stdin = getattr(client, "_claude_sent_settings_over_stdin", False)
     if not ((over_stdin or whole) and claude_mod.is_stdin_settings_refusal(exc)):
         return False
+    if over_stdin:
+        claude_mod.note_stdin_settings_refused(getattr(client, "_claude_cli_identity", None))
     if whole and over_stdin:
         return True
     if not client._claude_settings_in_flag:

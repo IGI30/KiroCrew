@@ -240,7 +240,8 @@ async def test_a_flag_start_its_request_hold_puts_past_the_budget_takes_the_flag
     client._send_request = held  # type: ignore[method-assign]
     with pytest.raises(AcpError, match="initialize-fields") as refused:
         await client._initialize_session()
-    assert adapter.starts()[1:] == [(METHOD_SESSION_LOAD, None), (METHOD_SESSION_NEW, None)]
+    # Raised from the load, with no fresh session/new a resume-only launcher would accept.
+    assert adapter.starts()[1:] == [(METHOD_SESSION_LOAD, None)]
     assert client._resume_session_id == "sess-old"
     assert client._claude_settings_in_flag is True
     # Asked again by ``ensure_ready`` when this was the shared start's last attempt.
@@ -251,7 +252,7 @@ async def test_a_flag_start_its_request_hold_puts_past_the_budget_takes_the_flag
     client._claude_held_project_servers = ("added",)
     monkeypatch.setattr(client_claude_session, "_CLAUDE_CREDENTIAL_ASK_ARGV_BUDGET", 96_000)
     await client._initialize_session()
-    assert adapter.starts()[3:] == [(METHOD_SESSION_LOAD, "argv")]
+    assert adapter.starts()[2:] == [(METHOD_SESSION_LOAD, "argv")]
     assert (client._resumed, client._session_id) == (True, "sess-old")
     assert not client_claude_mode_seams._start_again_with_settings_in_flag(
         client, AcpError(_REFUSAL, code=-32603)

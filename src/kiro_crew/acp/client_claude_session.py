@@ -23,17 +23,18 @@ Instance fields written: ``_claude_exclusion_asks_left_out``, ``_claude_exclusio
 ``_claude_sent_settings_fit_argv``, ``_claude_sent_settings_over_stdin``,
 ``_claude_side_read_denies``, ``_claude_start_response``,
 ``_claude_tools_withheld_reason``, ``_claude_user_memory_loaded``,
-``_claude_user_memory_on_disk``, ``_claude_worker_builtin_tools``, ``_harness_native_documents``,
-``claude_mode_pinned_notice``.
+``_claude_user_memory_on_disk``, ``_claude_whole_settings_in_flag``,
+``_claude_worker_builtin_tools``, ``_harness_native_documents``, ``claude_mode_pinned_notice``.
 
 Instance fields read: ``_agent``, ``_agent_version``, ``_agent_version_read``,
-``_claude_code_pinned``, ``_claude_credential_asks``, ``_claude_file_asks_incomplete``,
+``_claude_cli_identity``, ``_claude_code_pinned``, ``_claude_credential_asks``,
+``_claude_file_asks_incomplete``,
 ``_claude_respelled_asks``,
 ``_claude_keeps_commands_in_own_sandbox``, ``_claude_named_as``, ``_claude_names_new_session``,
 ``_claude_process_loads_user_memory``,
 ``_claude_project_settings_hold``, ``_claude_project_settings_seed``,
 ``_claude_stdin_settings_refused``,
-``_claude_whole_settings_in_flag``, ``_claude_write_asks``, ``_governance_app``,
+``_claude_write_asks``, ``_governance_app``,
 ``_include_memory``, ``_model``,
 ``_permission_mode``, ``_session_agent_spec``, ``_session_id``, ``_session_key``,
 ``_session_mcp_cache``,
@@ -1670,9 +1671,13 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
     # Recorded with the envelope: a refused start retries in the flag when it sent its
     # settings over stdin or, after a refused resume, named the flag for stdin settings
     # that fit the budget whole, which go in --settings (client_claude_mode_seams).
+    # A CLI that refused stdin settings for an earlier session in this process starts
+    # the same way, with no refused start first; settings past the budget still try stdin.
     stdin = _claude_settings_over_stdin(self)
     fit = stdin and _fits_credential_ask_argv_budget(options.get("settings") or {})
     self._claude_sent_settings_fit_argv = fit
+    if claude_mod.stdin_settings_refused(getattr(self, "_claude_cli_identity", None)):
+        self._claude_whole_settings_in_flag = True
     whole = fit and getattr(self, "_claude_whole_settings_in_flag", False)
     self._claude_sent_settings_over_stdin = stdin and not whole
     _refuse_settings_past_arg_limit(
