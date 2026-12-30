@@ -915,7 +915,8 @@ _LAZY_OWNERS = {
         "ConversationLog HistoryConsolidator KiroCrewConfig KnowledgeStore MemoryStore"
         " SessionManager SkillsLoader _PEER_LEASE_POLL_SECS _consolidate_cmd _knowledge"
         " _knowledge_stats _lease_holder_is_live asyncio build_provider_factory config_dir"
-        " dedup_sweep display_width json knowledge_store logger logging sel sys time"
+        " dedup_sweep display_width json knowledge_store logger logging safe_terminal_line sel"
+        " sys time"
     ).split(),
 }
 for _owner in _OWNERS:
