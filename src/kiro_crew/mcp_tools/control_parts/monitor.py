@@ -236,6 +236,8 @@ def monitor_start(name: str, args: dict[str, Any]) -> str:
     # equality. The applier reads it with ``.get``, so absent and empty agree there.
     if judge_spec:
         payload["judge"] = judge_spec
+    if "deliver" in args:
+        return _events_start(payload, gated, watch=watch)
     # Say whether this loop will be GATED, in the ack, at the surface that armed
     # it. This calls the SCHEDULER'S OWN decision function rather than
     # re-deriving the answer from the target: a subject can infer cleanly and
@@ -563,6 +565,44 @@ def _events_watch(args: dict[str, Any], payload: dict[str, Any]) -> str:
         'The outcome is a transcript notice: "Automation loop armed: …" or '
         '"Automation loop NOT armed: <reason> [status N]". It wakes this chat as a '
         "structured monitor does, with a [Monitor wake] turn, and stops itself as one does. "
+        'list(kind: "subscriptions") shows it, and cancel with its evs_ id ends it; '
+        "monitor_stop does not.",
+    )
+
+
+def _events_start(payload: dict[str, Any], gated: Any, *, watch: Any) -> str:
+    """The ``monitor_start`` directive with ``deliver: "events"``: the same gated watch of
+    one GitHub pull request, run by the Event service on the gateway's ``kirocrew-watch``
+    (applied by ``session_directive_apply_monitor._monitor_start_events``)."""
+    if not payload["gate"] or watch:
+        return (
+            'Error: monitor_start with deliver: "events" runs a gated pull-request watch, '
+            "so it takes neither gate: false nor watch. Call it without deliver instead."
+        )
+    from kiro_crew.probes import GH_PR
+
+    if gated is None or gated.kind != GH_PR:
+        return (
+            'Error: monitor_start with deliver: "events" watches ONE GitHub pull request: '
+            "name it by its full URL in the message, or call it without deliver."
+        )
+    if (
+        not mcp_core.directive_capture_active()
+        and not KiroCrewConfig.load().mcp_gateway.event_subscriptions.enabled
+    ):
+        return (
+            'Error: monitor_start with deliver: "events" needs MCP event subscriptions, '
+            "which are off on this Kiro Crew (mcp_gateway.event_subscriptions.enabled). "
+            "Call it without deliver to start a monitor loop instead."
+        )
+    return _emit_directive(
+        "monitor_start",
+        {**payload, "deliver": "events"},
+        f"Watch on MCP events requested for this session, observing {gated.target}; it is "
+        "set up when this turn's result is processed. Reply with one line saying the watch "
+        'was requested, then end your turn. The outcome is a transcript notice: "Automation '
+        'loop armed: …" or "Automation loop NOT armed: <reason> [status N]". It wakes this '
+        "chat with your message as this loop would, only when a tick needs you. "
         'list(kind: "subscriptions") shows it, and cancel with its evs_ id ends it; '
         "monitor_stop does not.",
     )

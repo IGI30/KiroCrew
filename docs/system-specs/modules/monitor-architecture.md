@@ -1087,6 +1087,32 @@ count against the watch (decision 2026-11-24). Wakes stay untrusted. The switch 
 refusal, and without `deliver` nothing here changes. See
 [mcp](../../architecture/mcp.md), "Started by the gateway".
 
+`monitor_start` takes the same opt-in `deliver: "events"` for a gated watch of ONE GitHub
+pull request (`events/pr_watch_gated.py`): a watch row whose state says `policy: "gated"`
+and `tool: "kirocrew-core/monitor_start"`, holding the loop's own fields (message, judge
+brief, cycle cap, runtime budget, the judge's cursors, streak, verdicts and baseline) beside
+its `MonitorState`. It is refused with `gate: false` or `watch`, without a single GitHub pull
+request in the message, and where MCP event subscriptions are off. A page of `kirocrew-watch`
+that names a change, or a quiet poll once `interval_secs` passed since the last tick, runs one
+tick of the gated loop's own rules (`monitoring/gated_tick.py`, `monitoring/gated_rules.py`),
+with the row as their host: the owed floor and follow-up turns, then one read of the pull
+request with the owner's `gh` (`probes/gh_pr.fetch`; the event carries no comment text), then
+the short-reading hold, the judge, the new-blocker override, the judge-less wake, the quiet
+counters and the floor. A read that fails, or a terminal reading, wakes; a short reading is
+never a quiet tick, and a delivered short reading keeps the blockers the owner was last
+shown. The wake is the loop's own text, `[auto-nudge cycle N]` and the message, after the
+`[monitor finished]` line on the final turn of a merged or closed pull request; its header
+and the runtime budget read one clock, the loop's (`autonudge_service.model.runtime_elapsed`,
+its anchor kept per row across reads). The wake is charged when its turn starts, with the
+shared delivered-turn rules, so a wake no turn takes charges nothing, and after the
+completion deadline the next tick retries it as a refused fire's follow-up tick does. A failed
+turn counts toward the five-in-a-row stand-down, an approval left unanswered stops it, the
+final turn's landing ends it as `monitor_terminal`, and `max_cycles` counts delivered turns.
+Judge notices go to the chat as `notice` rows after the row is written. A gated row and a
+typed watch on one pull request are two rows. Each watch row is judged before every holder
+request by the ceiling of the tool that armed it (`mcp_owned_watch.owned_watch_permitted`,
+`tool`); a row saved without one is `monitor_watch`'s.
+
 `monitor_watch` takes an opt-in `wake_on_terminal` argument (default `false`,
 stored on `MonitorState`, restart-durable — a legacy record without it reads
 `False`). The ordinary flow stops a watch at `review_ready` (a `SUCCESS`), which

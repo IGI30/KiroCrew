@@ -247,3 +247,26 @@ def stop_notice(orch: Any) -> Any:
         notify(loop)
 
     return told
+
+
+def watch_notice(orch: Any) -> Any:
+    """The callback that writes a gated watch's notice line to its chat, as a judge
+    notice of a loop is written (``nudge_wiring._emit_judge_notice``): one ``notice`` row,
+    scrubbed, costing no turn."""
+
+    async def told(row: dict[str, Any], line: str) -> None:
+        from kiro_crew.dashboard.state import append_and_surface
+        from kiro_crew.security import redact_credentials, redact_exfiltration_urls
+
+        state = getattr(orch, "dashboard_state", None)
+        slot_key = str((row.get("state") or {}).get("slot") or "")
+        if state is None or not slot_key:
+            return
+        slot = state.get_slot(slot_key)
+        if slot is None:
+            return
+        text, _ = redact_exfiltration_urls(line)
+        text, _ = redact_credentials(text)
+        await asyncio.to_thread(append_and_surface, state, slot, "notice", text, "msg msg-info")
+
+    return told

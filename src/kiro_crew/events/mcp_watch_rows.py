@@ -10,10 +10,11 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Optional
 
+from kiro_crew.events import pr_watch_gated
 from kiro_crew.events.api import HEALTH_GONE, HEALTH_OK, HEALTH_PAUSED, SOURCE_WATCH
 
 if TYPE_CHECKING:
@@ -39,6 +40,8 @@ class WatchRows:
     _closed: bool
     _checked: dict[str, Any]
     _now: Callable[[], float]
+    _fetch_reading: Callable[[str], Awaitable[Any]]
+    _on_watch_notice: Optional[Callable[[dict[str, Any], str], Awaitable[None]]]
 
     if TYPE_CHECKING:
 
@@ -61,7 +64,12 @@ class WatchRows:
         fresh = [e for e in events if e["eventId"] not in set(seen)]
         seen += [e["eventId"] for e in fresh]
         target = str((row["source"].get("arguments") or {}).get("url") or "")
-        step = pr_watch.on_page(state, fresh, target=target, now=self._now())
+        if pr_watch_gated.is_gated(state):
+            step = await pr_watch_gated.on_page(
+                state, fresh, target=target, now=self._now(), fetch=self._fetch_reading
+            )
+        else:
+            step = pr_watch.on_page(state, fresh, target=target, now=self._now())
         step.state.update(cursor=cursor, seen=seen[-_src().SEEN_MAX :], accepted=True)
         try:
             # A stored page is a good read: a row marked retrying reads as live again,
@@ -89,6 +97,7 @@ class WatchRows:
             )
             if entries:
                 self._send_soon(row["id"])
+            await self._told(row, step)
             return False
         reason = _src()._cut(str(step.stopped.stopped_reason or "stopped"), _src().REASON_MAX_CHARS)
         await asyncio.to_thread(
@@ -104,6 +113,8 @@ class WatchRows:
         from kiro_crew.events import pr_watch
 
         pr_watch.release(step.state)
+        pr_watch_gated.release(step.state)
+        await self._told(row, step)
         if self.holders is not None:
             self.holders.remove(row["id"])
         self._release_later(row)
@@ -113,6 +124,17 @@ class WatchRows:
             except Exception:  # noqa: BLE001 - the stop is stored; only its notice is lost
                 logger.warning("events: the stop notice of %s failed", row["id"], exc_info=True)
         return True
+
+    async def _told(self, row: dict[str, Any], step: Any) -> None:
+        """Write the step's notices to the row's chat, once the step is stored."""
+        notices = getattr(step, "notices", None) or []
+        if not notices or self._on_watch_notice is None:
+            return
+        for line in notices:
+            try:
+                await self._on_watch_notice(row, line)
+            except Exception:  # noqa: BLE001 - the step is stored; only its notice is lost
+                logger.debug("events: a notice of %s was not written", row["id"], exc_info=True)
 
     async def watch_turn(
         self,
@@ -148,7 +170,15 @@ class WatchRows:
             if flight.get("occurrence") != occurrence or (ended is None and flight.get("chat")):
                 return False
             now = self._now()
-            if ended is None:
+            if pr_watch_gated.is_gated(current["state"]):
+                step = (
+                    pr_watch_gated.turn_started(current["state"], occurrence, chat, now=now)
+                    if ended is None
+                    else pr_watch_gated.turn_ended(
+                        current["state"], chat, ended[0], occurrence=occurrence, now=now
+                    )
+                )
+            elif ended is None:
                 step = pr_watch.turn_started(
                     current["state"], occurrence, chat, now=now, billed=billed
                 )
