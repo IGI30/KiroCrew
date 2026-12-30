@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Trans } from 'react-i18next'
 import { Check, CircleHelp, TriangleAlert, X } from 'lucide-react'
 
-import { acpProbeBlocksUse, ACP_BACKEND_KAS, ACP_BACKEND_KIRO, agentChoiceSaved, configuredAcpBackend, DEFAULT_ACP_BACKEND, mcpWholeServerDeny, setupMarkerErrorBody, setupMarkerErrorMessage } from '../../api/acpBackend'
+import { ACP_BACKEND_KAS, ACP_BACKEND_KIRO, acpBackendName, acpProbeBlocksUse, agentChoiceSaved, configuredAcpBackend, DEFAULT_ACP_BACKEND, harnessChoiceName, harnessProfileBase, mcpWholeServerDeny, runningAcpBackend, setupMarkerErrorBody, setupMarkerErrorMessage, type HarnessProfiles } from '../../api/acpBackend'
 import { apiErrorCode } from '../../api/apiError'
 import { api } from '../../api/client'
 import type { AcpBackendProbe } from '../../api/client'
@@ -12,7 +12,7 @@ import ErrorBoundary from '../../components/ErrorBoundary'
 import ErrorNotice from '../../components/ErrorNotice'
 import { Badge, Btn } from '../../components/ui'
 import InfoTip from '../../components/InfoTip'
-import { AgentDetailActions, AgentStatusBadge, localizedServerCopy } from '../../components/agentHarness'
+import { AgentDetailActions, AgentStatusBadge, CopyCommand, localizedServerCopy } from '../../components/agentHarness'
 import { SettingsCard } from '../../components/settings'
 import { useConfigSchema } from '../../components/settingRef/useConfigSchema'
 import { i18nT } from '../../i18n/t'
@@ -297,7 +297,16 @@ export function AgentBackendTab() {
   // A key can sign the engine in with no stored sign-in, so signed out is said only once this answers.
   const engineQ = useQuery({ queryKey: ['kas-bundle'], queryFn: () => api.kasBundleStatus(), enabled: signedOut })
 
-  const cfgQ = useQuery<{ agent?: { acp_backend?: string } }>({
+  const cfgQ = useQuery<{
+    agent?: {
+      acp_backend?: string
+      harness_profiles?: HarnessProfiles
+      /** Per installed profile, its sign-in command, built by the gateway for its own shell. */
+      harness_profile_sign_in?: Record<string, string>
+      /** Per installed profile, the directory it signs in from, spelled from `~` under home. */
+      harness_profile_dir?: Record<string, string>
+    }
+  }>({
     queryKey: ['kirocrewConfig'],
     queryFn: () => api.kirocrewConfig(),
   })
@@ -435,11 +444,14 @@ export function AgentBackendTab() {
     // the next poll. Cancelling marks the in-flight fetch's result as unwanted, so
     // the splice is the last write.
     onMutate: () => qc.cancelQueries({ queryKey: ['acpBackends'] }),
-    mutationFn: (value: string) => api.acpBackendRecheck(value),
-    onSuccess: ({ backend }) => {
-      // Only this harness's failure is answered by this harness's success. Another
+    // The variable is the ROW id (a harness profile's own id), so success and failure
+    // feedback land on the row that asked; only the request goes to the base harness,
+    // whose probe row is the one the server re-checks.
+    mutationFn: (value: string) => api.acpBackendRecheck(harnessOf(value)),
+    onSuccess: ({ backend }, rowId) => {
+      // Only this row's failure is answered by this row's success. Another
       // row's unread error is not this request's to discard.
-      setStripError(prev => (prev && prev.backend === backend.id ? null : prev))
+      setStripError(prev => (prev && prev.backend === rowId ? null : prev))
       spliceProbeRow(backend)
       // The Python environment card reads its own status; a re-check after a
       // terminal setup must refresh it too.
@@ -526,10 +538,37 @@ export function AgentBackendTab() {
   const selectable = schema?.get(CONFIG_KEY)?.enum
 
   // The list logic is shared with first-run setup (components/agentHarness/harnessList.ts).
-  const {
-    probe, buildExcluded, offered, rows, notInstalled, needsRestart, cannotUse,
-    nameOf, sandboxRefusalLine, status,
-  } = harnessList({ backends: probeQ.data?.backends, selectable, current })
+  const list = harnessList({ backends: probeQ.data?.backends, selectable, current })
+  const { offered, rows } = list
+  const profiles = cfgQ.data?.agent?.harness_profiles
+  /** A row's name: a harness profile reads "Claude Code · claude-work". */
+  const nameOf = (value: string): string =>
+    harnessChoiceName({ id: value, policy_id: list.probe(value)?.policy_id }, profiles)
+
+  /**
+   * The harness a row runs: the base of a harness profile (`claude-work` runs
+   * `claude`), read off the active choice or the profile table; any other row is
+   * its own id. The card's capability lines, approval warning, icon and
+   * Claude-only sentences read this.
+   */
+  const harnessOf = (value: string): string =>
+    value === current && cfgQ.data
+      ? runningAcpBackend(cfgQ.data)
+      : harnessProfileBase(value, profiles) ?? value
+  // Every probe lookup goes through the one mapping, so no predicate on a profile
+  // row reads the empty row its own id would find.
+  const probe = (value: string) => list.probe(harnessOf(value))
+  const buildExcluded = (value: string) => list.buildExcluded(harnessOf(value))
+  const notInstalled = (value: string) => list.notInstalled(harnessOf(value))
+  const needsRestart = (value: string) => list.needsRestart(harnessOf(value))
+  const cannotUse = (value: string) => list.cannotUse(harnessOf(value))
+  const sandboxRefusalLine = (value: string) => list.sandboxRefusalLine(harnessOf(value))
+  const status = (value: string) => list.status(harnessOf(value))
+  /** The sign-in directory of a harness profile row, if it is one. */
+  const profileDir = (value: string): string | undefined =>
+    harnessOf(value) !== value
+      ? profiles?.[value]?.env?.CLAUDE_CONFIG_DIR || undefined
+      : undefined
 
 
   /**
@@ -605,10 +644,13 @@ export function AgentBackendTab() {
    */
   const caveats = (value: string): string[] => {
     const lines: string[] = []
-    if (value === CLAUDE)
+    if (harnessOf(value) === CLAUDE)
       lines.push(i18nT('pages.developer.agentBackendTab.claude_uses_its_own_permissions'))
     const auth = probe(value)?.auth
-    if (auth?.signs_in_separately) lines.push(localizedServerCopy(auth.sign_in_remedy))
+    // A profile signs in to its own directory, so the base harness's remedy, which
+    // signs in the default account, would leave it signed out. Its own sign-in step
+    // leads the card instead (`lead`).
+    if (auth?.signs_in_separately && !profileDir(value)) lines.push(localizedServerCopy(auth.sign_in_remedy))
     return lines
   }
 
@@ -771,7 +813,7 @@ export function AgentBackendTab() {
 
 
   /** The harness's own brand mark, or the generic one for an agent with none here. */
-  const iconOf = (value: string): React.ReactNode => <HarnessLogo id={value} size={14} />
+  const iconOf = (value: string): React.ReactNode => <HarnessLogo id={harnessOf(value)} size={14} />
 
   /**
    * The card's capability lines for one agent, dropping ids with no label here.
@@ -882,7 +924,7 @@ export function AgentBackendTab() {
   const safetyCount = (value: string): number =>
     securityNotes(value).length +
     mcpIneffective(value).filter(id => FAIL_OPEN_CONCERNS.has(id)).length +
-    (value === CLAUDE ? 1 : 0) +
+    (harnessOf(value) === CLAUDE ? 1 : 0) +
     (mcpDenyRule(value) ? 1 : 0) +
     (probe(value)?.tool_approval === APPROVAL_UNVERIFIED ? 1 : 0)
 
@@ -895,7 +937,7 @@ export function AgentBackendTab() {
    * note applies only on Windows and macOS-with-sandbox) -- UX review on #32849.
    */
   const runsWithoutAsking = (value: string): boolean =>
-    harnessRunsWithoutAsking(value, probe(value)?.tool_approval)
+    harnessRunsWithoutAsking(harnessOf(value), probe(value)?.tool_approval)
 
 
   /**
@@ -1021,6 +1063,33 @@ export function AgentBackendTab() {
           {i18nT('components.kiroPrerequisiteGate.agent_restart_required_detail', { name })}
         </p>
       )
+    // A harness profile: its base is installed, but its own sign-in is one Kiro
+    // Crew cannot check, so the step to take leads instead of "ready to use".
+    // The command is the gateway's, built from the directory its sessions use and for
+    // its own shell. Only an installed profile gets a row, and every installed profile
+    // has a command, so none is guessed here; with none the base's own line shows.
+    const command = row?.installed === 'installed' && profileDir(value)
+      ? cfgQ.data?.agent?.harness_profile_sign_in?.[value]
+      : undefined
+    if (command) {
+      return (
+        <div data-testid="agent-harness-profile-sign-in">
+          <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-relaxed text-text">
+            <span>
+              {i18nT('pages.developer.agentBackendTab.profile_sign_in_step')}
+              {' '}
+              {/* A message that sends the owner to a harness's own sign-in also names
+                  the dashboard's Terminal panel (docs/decisions/2026-11-10-...). */}
+              {i18nT('components.kiroPrerequisiteGate.server_copy_host_terminal_note')}
+            </span>
+            {!stable(harnessOf(value)) && (
+              <Badge variant="muted">{i18nT('pages.developer.agentBackendTab.experimental')}</Badge>
+            )}
+          </p>
+          <CopyCommand><code>{command}</code></CopyCommand>
+        </div>
+      )
+    }
     if (row?.installed === 'installed')
       return (
         // One line, with Recommended or Experimental as a tag on the sentence it
@@ -1067,7 +1136,21 @@ export function AgentBackendTab() {
   const description = (value: string): string | null => {
     if (value === KAS) return i18nT('pages.developer.agentBackendTab.kas_kiro_agent_description')
     if (value === KIRO) return i18nT('pages.developer.agentBackendTab.kiro_cli_description')
-    if (value === CLAUDE) return i18nT('pages.developer.agentBackendTab.claude_code_description')
+    if (harnessOf(value) === CLAUDE) {
+      // Two rows of one harness would read alike, so each names the sign-in it
+      // uses: a profile its own directory (the gateway's spelling), the plain row
+      // the default one. With no profile the plain row reads as it always has.
+      const base = i18nT('pages.developer.agentBackendTab.claude_code_description')
+      const dirs = cfgQ.data?.agent?.harness_profile_dir
+      if (profileDir(value)) {
+        const dir = dirs && Object.hasOwn(dirs, value) ? dirs[value] : undefined
+        return dir
+          ? i18nT('pages.developer.agentBackendTab.profile_description', { base: acpBackendName({ id: CLAUDE }), dir })
+          : base
+      }
+      const hasProfile = Object.values(profiles ?? {}).some((p) => p?.base === CLAUDE)
+      return hasProfile ? i18nT('pages.developer.agentBackendTab.claude_code_default_sign_in') : base
+    }
     if (value === CODEX) return i18nT('pages.developer.agentBackendTab.codex_description')
     if (value === STRANDS || value === DEEPSEEK)
       return i18nT('pages.developer.agentBackendTab.sign_in_key', { name: nameOf(value) })
@@ -1078,6 +1161,8 @@ export function AgentBackendTab() {
 
   /** How to sign in to an installed harness that keeps its own sign-in. */
   const signIn = (value: string) => {
+    // The base's steps sign in its default account; a profile's own step leads its card.
+    if (profileDir(value)) return null
     const [run, then] = probe(value)?.auth?.sign_in_steps ?? []
     if (!run || probe(value)?.installed !== 'installed') return null
     return (
@@ -1330,14 +1415,14 @@ export function AgentBackendTab() {
       ].filter(Boolean).join(' ') || undefined,
     }))
   const wasReady = (value: string) => {
-    const row = firstProbe?.find(b => b.id === value)
+    const row = firstProbe?.find(b => b.id === harnessOf(value))
     return row?.installed === 'installed' && !acpProbeBlocksUse(row)
   }
   const setupRows = [...rows.filter(wasReady), ...rows.filter(value => !wasReady(value))]
   const makeDefault = async (value: string) => {
     if (value === current) return
     if (!await accepts({
-      harness: value,
+      harness: harnessOf(value),
       name: nameOf(value),
       toolApproval: probe(value)?.tool_approval,
       returnFocusTo: defaultTrigger,
@@ -1413,7 +1498,7 @@ export function AgentBackendTab() {
           <CrewmateHarnessLine readout={probeQ.data.crewmate_harness} nameOf={nameOf} />
         )}
       </DefaultHarnessSection>
-      <BotsHarnessList readout={probeQ.data?.crewmate_harness} nameOf={nameOf} blocked={cannotUse} accepts={accepts} />
+      <BotsHarnessList readout={probeQ.data?.crewmate_harness} nameOf={nameOf} harnessOf={harnessOf} blocked={cannotUse} accepts={accepts} />
       <div className="space-y-2 mb-8 max-w-[720px]">
         <HarnessSetupTitle />
         {setupRows.map(value => {
