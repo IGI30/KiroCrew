@@ -4616,6 +4616,7 @@
       }
     },
     "onboardingChapterShell": {
+      "end_not_saved": "No se pudo guardar que la configuración ha terminado. Se intentará de nuevo la próxima vez que se cargue la página.",
       "kiro_crew": "{{productName}}",
       "skip_all": "Omitir todo",
       "skip_all_setup_and_onboarding": "Omitir toda la configuración y la introducción",

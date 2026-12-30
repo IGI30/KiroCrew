@@ -2643,6 +2643,9 @@
         "from_app": "From {{name}}"
       }
     },
+    "onboardingChapterShell": {
+      "end_not_saved": "Couldn't save that setup is finished. The next page load tries again."
+    },
     "onboardingFlow": {
       "change_anything_later_in_settings": "Change anything later in Settings.",
       "customize_step": "Customize · {{n}} of {{total}}",

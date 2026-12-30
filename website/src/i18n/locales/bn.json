@@ -4534,6 +4534,7 @@
       }
     },
     "onboardingChapterShell": {
+      "end_not_saved": "সেটআপ শেষ হয়েছে তা সংরক্ষণ করা যায়নি। পরের বার পেজ লোড হলে আবার চেষ্টা হবে।",
       "kiro_crew": "{{productName}}",
       "skip_all": "সব বাদ দিন",
       "skip_all_setup_and_onboarding": "সব সেটআপ ও অনবোর্ডিং বাদ দিন",
