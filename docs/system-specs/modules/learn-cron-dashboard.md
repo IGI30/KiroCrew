@@ -10169,8 +10169,19 @@ views above, with one addition: while it holds neither a goal loop nor a watch, 
 "Add a wake-up" line under the form offers Goal loop and Pull request watch (it is the
 way to the bounded form, and it is not shown once either exists, as a chat holds one).
 A chat with a schedule opens on a list (`components/wakeups/`): one row per wake-up,
-its goal loop or watch first, each with Run now, Pause or Resume, and More (Edit,
-Stop and remove behind a `Dialog`), and the chip shows the radar and the count. Each
+its goal loop or watch first, each with one worded action (Run now, or Resume while it
+waits) and More (Pause, Edit, Stop and remove behind a `Dialog`), and the chip shows the
+radar and the count. A held goal loop's row says why under it (the editor's own words), and
+its Resume, like a watch's whose restart drops extra pull requests, opens the editor
+instead. In a crew or member chat only the loop and watch writes are off; a schedule can
+still be run, paused or removed. A failed schedules read shows a read notice with Retry, in
+the list and above today's editor (there with no hand-off, beside an unsaved goal), and
+steps aside for the connection banner; a failed loop read shows in the list too, and the
+list offers Add only once that read proved nothing is armed. The removal Dialog warns of a
+wake-up already on its way only when the schedules read says one is (`pending`, never for a
+quiet-time one, whose sent wake-up goes with it). While a running guide's step points at
+the editor's Pause or Stop monitor the popover opens on the editor; "All wake-ups" still
+shows the list. Each
 row's writes come from its kind (`useWakeupActions`): a goal loop uses
 `/api/autonudge/{id}` (fire, `active`, clear), a watch uses the monitor routes (no
 Run now, Pause is stop, Resume is restart, Stop and remove stops and clears), and a
@@ -10180,9 +10191,11 @@ and time (#62134). Edit opens the row in the views above with an "All wake-ups" 
 back. A new kind of row is a `WakeupKind`, a row builder in `wakeupRows.ts` and an
 entry in that table. The schedule routes have the owner gate of the `/api/autonudge/*`
 writes (`_require_owner_or_own_app_slot`), act only on a schedule of the chat in the
-path (404 otherwise), refuse Run now on a paused schedule (409), and audit Run now
-`critical` before the engine's manual run (503 when the audit cannot be written); the
-run sends the schedule's own signed wake-up, with the right its grant holds.
+path (404 otherwise), refuse Run now on a paused schedule (409), answer a busy store with
+503 `store_busy`, and audit Run now `critical` before the engine's manual run (503 when
+the audit cannot be written); the run sends the schedule's own signed wake-up, with the
+right its grant holds, as an occurrence of its own (`channel-host.md`, Run now). A removal
+names the person and `dashboard` in the job store's audit.
 
 ### Security Enforcement
 
