@@ -82,6 +82,8 @@ export interface FaceState {
   notDone: boolean
   /** Words a capture heard go by themselves once they are written down. */
   sendsHeard: boolean
+  /** Those words are known, and shown as a send on its way. */
+  wordsWait: boolean
   /** The microphone is on: a hands-free session or one capture. */
   listening: boolean
   /** A reply is being read aloud. */
@@ -98,7 +100,7 @@ const row = (line: FaceLine, buttons: readonly (FaceButton | false)[], bars = fa
 
 /** What the run's row says. */
 function runLine(s: FaceState): FaceLine {
-  if (!s.live) return 'ending'
+  if (!s.live) return s.wordsWait ? 'sending' : 'ending'
   if (s.stopping) return 'stopping'
   if (s.paused) return 'paused'
   return s.sending ? 'sending' : 'step'
@@ -172,6 +174,7 @@ export function faceState(face: FaceName, panel: DesktopAgentPanel, known: Parti
     over: !live && (feed.steps.length > 0 || !!feed.reply),
     notDone: false,
     sendsHeard: panel.sendsHeard,
+    wordsWait: panel.wordsWait,
     listening: panel.listening,
     speaking: panel.speaking,
     kept: handsFree.holding,

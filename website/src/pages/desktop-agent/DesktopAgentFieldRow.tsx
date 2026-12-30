@@ -97,7 +97,7 @@ export function RequestField({ panel, className, fieldRef, hidden = false }: Req
       }}
       onBeforeInput={() => panel.voice.noteUserInput()}
       {...ime.bindEnter<HTMLInputElement>({
-        onEnter: () => { if (panel.fieldInView()) void panel.submit() },
+        onEnter: () => { if (panel.fieldInView() && !panel.wordsWait) void panel.submit() },
       })}
       {...(hidden ? OUT_OF_VIEW : undefined)}
       tabIndex={hidden ? -1 : undefined}
@@ -203,7 +203,7 @@ export function FieldRow({ panel, foot = false, failed = false, fieldRef, orbRef
         <SendBtn
           onClick={() => void panel.submit()}
           disabled={!text.trim()}
-          busy={panel.sending}
+          busy={panel.sending || panel.wordsWait}
           aria-label={i18nT('desktopAgent.panel.send')}
           className="inline-flex size-7 min-h-7 shrink-0 items-center justify-center rounded-full p-0"
           {...carryAs('send')}

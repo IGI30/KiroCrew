@@ -214,7 +214,9 @@ export interface MarkProps {
 /** A run's one-row face, live or ended. */
 export function Mark({ panel, view, onOpen, slot, status, step, stopping, press, alert = '', note = null, orbRef }: MarkProps) {
   const { live } = panel
-  const ending = live ? null : view.ending
+  // Stopped gives way to the words on their way. Another ending stays: it may not be read yet.
+  const waits = panel.wordsWait && view.ending === 'stopped'
+  const ending = live || waits ? null : view.ending
   const { run, voice, kept, hide } = faceRuling(faceState('mark', panel, { notDone: endingStays(ending), stopping }))
   const line = run?.line ?? 'none'
   // A reply, or a not done ending's reason, takes up to three lines.
@@ -226,7 +228,7 @@ export function Mark({ panel, view, onOpen, slot, status, step, stopping, press,
   // With no room for the orb as a button, a press on the face or `OPEN_RUN`
   // opens the run.
   const orbless = !buttonIn(run, 'orb')
-  const words = live ? <LiveWords panel={panel} line={line} status={status} step={step} /> : <EndingWords view={view} />
+  const words = live || waits ? <LiveWords panel={panel} line={line} status={status} step={step} /> : <EndingWords view={view} />
   const face = useRef<HTMLDivElement | null>(null)
   const setFace = useCallback((el: HTMLDivElement | null) => { face.current = el }, [])
   // The keys a control of an orbless face lets go land on the face itself,
