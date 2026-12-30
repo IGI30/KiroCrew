@@ -276,9 +276,9 @@ def _during(client, slots, level, work, tag, stagger):
 _orig_measure = bench._measure
 
 
-def _measure(client, slots, tool, args, levels, work, report):
+def _measure(client, slots, tool, args, levels, work, report, *rest):
     if tool != "mix":
-        return _orig_measure(client, slots, tool, args, levels, work, report)
+        return _orig_measure(client, slots, tool, args, levels, work, report, *rest)
     while len(slots) < 25:
         slots.append(bench._new_slot(client, len(slots), args.member))
     for t in (SEARCH, RECALL):
